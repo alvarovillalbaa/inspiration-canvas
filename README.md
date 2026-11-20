@@ -1,5 +1,9 @@
 # Inspiration Canvas
 
+<!-- project-family:start -->
+> **Project family:** [Web & Creative Apps](https://github.com/alvarovillalbaa#web-and-creative-apps) · **Area:** Design
+<!-- project-family:end -->
+
 `inspiration-canvas` is a local-first, Vercel-native inspiration canvas for visual references. Upload images and videos, arrange them on an infinite canvas, annotate them, ask AI for a cohesive taste/design direction, and generate child media from selected parents.
 
 The first screen is the product canvas. There is no landing page.
