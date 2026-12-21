@@ -30,12 +30,24 @@ and four completed crop cases remain separate evidence.
 
 ## Product direction
 
-[Persistent canvases without accounts](docs/proposals/accountless-canvases.md) describes the planned database-backed flow. Each browser will remember a separate token for each canvas. The setup below describes the current implementation.
+New anonymous canvases save on this device without registration. Choose **On this
+device** to create a named workspace, switch between canvases or copy a previous
+temporary canvas. Bookmark `?canvas=<id>` to reopen a specific canvas in this
+browser. Opening the root resumes the last selection. Originals, layout, crops,
+metadata and comments live together in IndexedDB. A separate random token per
+canvas lives in localStorage. A bookmark alone cannot open files on another
+device. Clearing site data or losing the browser profile can lose access.
+
+The [accountless canvas notes](docs/proposals/accountless-canvases.md) distinguish
+this browser implementation from future shared PostgreSQL storage. Server AI
+tools stay off in device mode. Use `?mode=previous` for the previous temporary,
+loopback PostgreSQL or signed-in workspace. Existing data remain in their
+original stores. The browser library does not automatically transfer them.
 
 ## Stack
 
 - Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Geist
-- Anonymous browser storage for four-hour temporary canvases
+- IndexedDB for persistent browser canvases, plus the older four-hour recovery store
 - Standard PostgreSQL for optional single-user local persistence
 - Supabase Auth/Postgres/Storage for hosted persistence
 - Optional Vercel Blob media storage for signed-in hosted uploads
@@ -61,8 +73,8 @@ Open `http://127.0.0.1:3000`. Local commands bind to loopback by default.
 With local persistence enabled, the canvas, files, layout, metadata and comments
 use the local PostgreSQL API and configured storage. The UI identifies this as
 “Local PostgreSQL”; it does not represent a Supabase account. Without local
-opt-in or Supabase credentials, the app uses a four-hour temporary browser canvas
-in `localStorage` and IndexedDB. Without AI credentials, upload, comments, preview,
+opt-in or Supabase credentials, an empty workspace opens the browser library.
+Existing temporary media keep their deadline until you save a copy. Without AI credentials, upload, comments, preview,
 drag, resize, crop, delete and zoom remain available. See
 [local setup and data boundaries](docs/local-development.md).
 

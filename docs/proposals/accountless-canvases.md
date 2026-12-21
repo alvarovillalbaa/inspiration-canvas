@@ -1,14 +1,23 @@
 # Persistent canvases without accounts
 
-**Product decision · 21 December 2026.** A visitor should be able to create a canvas, close the browser and reopen that specific canvas later. Store its data in PostgreSQL and keep a separate access token for each canvas in localStorage. No email, password, OAuth or registration is part of this flow.
+**Product decision · 21 December 2026.** A visitor should be able to create a canvas, close the browser and reopen that specific canvas later without registration. Keep a separate token per canvas in localStorage.
 
-**Implementation status:** design approved at the product level. The protocol below is a proposed implementation. The current app still uses temporary browser storage, loopback PostgreSQL or signed-in Supabase. This document changes no database, policy or runtime.
+## Implemented on this browser
+
+- [Device store](../../lib/canvas/device-store.ts) saves an IndexedDB snapshot per canvas. The locator and digest of a random 32-byte token identify the record. A read/write transaction checks the prior revision before saving metadata, comments and original blobs together. This protects against accidental mixups and stale tabs. Anyone with access to the browser profile or same-origin scripts can still access local data.
+- [Canvas UI](../../components/canvas/inspiration-canvas.tsx) opens an explicit `?canvas=<id>` before the last selection. Grant failure leaves the selected workspace closed. No token goes in the bookmark. The device menu creates and reopens named sessions. Empty anonymous workspaces default to this flow. Existing temporary media can be copied explicitly. The source copy keeps its previous deadline. Use `?mode=previous` for the earlier workflow.
+- No account is necessary for device sessions. Hosted authentication, storage rules, local PostgreSQL and legacy transfers remain separate. Server AI tools are disabled for device canvases. No cross-device synchronization, cloud backup, private-link recovery or grant rotation is provided yet. Browser storage eviction or clearing site data may lose the workspace.
+- Run `node --test tests/unit/device-store.browser.mjs` with Node 22.13+ and Playwright Chromium. Set `CANVAS_CHROMIUM` to an installed executable if needed. These isolated browser tests exercise the actual storage modules. Full application verification remains separate.
+
+## Proposed hosted extension
+
+The remaining sections describe the PostgreSQL implementation and its acceptance criteria. No hosted database changes are part of the browser path.
 
 ## Why this needs a coordinated migration
 
 - [Current selection](../../lib/api/auth.ts) combines a Supabase user with a separate [loopback-only guard](../../lib/api/local-context.ts). The [local repository](../../lib/db/repository.ts) uses a shared default canvas. Keep that mode private to the local machine.
 - [Hosted row and object policies](../../supabase/migrations/20260626000000_create_inspiration_canvas_schema.sql) depend on the signed-in user and storage prefix. Keep those protections for existing objects. A canvas ID is only a locator.
-- [The UI](../../components/canvas/inspiration-canvas.tsx) currently opens the default canvas. Its browser fallback uses [a four-hour session and IndexedDB](../../lib/canvas/temp-store.ts). A permanent canvas must never expire on this timer.
+- [The previous workspace](../../components/canvas/inspiration-canvas.tsx) opens the default server canvas. Its older browser fallback uses [a four-hour session and IndexedDB](../../lib/canvas/temp-store.ts). A permanent canvas must never expire on this timer.
 
 ## Proposed implementation order
 
