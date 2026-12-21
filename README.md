@@ -28,6 +28,10 @@ providers, physical touch and full product completion remain unverified. The
 [original source/build receipt](docs/results/2026/10-29/metadata-controls.md)
 and four completed crop cases remain separate evidence.
 
+## Product direction
+
+[Persistent canvases without accounts](docs/proposals/accountless-canvases.md) describes the planned database-backed flow. Each browser will remember a separate token for each canvas. The setup below describes the current implementation.
+
 ## Stack
 
 - Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Geist
