@@ -15,6 +15,8 @@ export type TempCanvasState = {
   mediaItems: MediaItem[];
   commentsByMediaId: Record<string, CommentRecord[]>;
   expiresAt: number;
+  // Device sessions commit originals and metadata together in their own database.
+  device?: { revision: number; originals: Map<string, Blob> };
 };
 
 function nowIso(): string {
@@ -175,7 +177,7 @@ function serializeState(state: TempCanvasState): string {
 }
 
 export function saveTempCanvasState(state: TempCanvasState): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || state.device) return;
   window.localStorage.setItem(STATE_KEY, serializeState(state));
 }
 
@@ -250,9 +252,10 @@ export async function addTempFilesToCanvas(
   files: File[],
   point?: { x: number; y: number },
 ): Promise<TempCanvasState> {
-  const baseState = isTempSessionExpired(state.expiresAt)
+  const baseState = !state.device && isTempSessionExpired(state.expiresAt)
     ? createEmptyTempCanvasState()
     : state;
+  const device = baseState.device && { ...baseState.device, originals: new Map(baseState.device.originals) };
   const createdItems: MediaItem[] = [];
   let zIndex = Math.max(0, ...baseState.mediaItems.map((item) => item.zIndex));
 
@@ -264,7 +267,8 @@ export async function addTempFilesToCanvas(
     const mediaId = `temp-${crypto.randomUUID()}`;
     const storageKey = `temporary/${mediaId}/${safeName}`;
     const objectUrl = URL.createObjectURL(file);
-    await putTempBlob(storageKey, file);
+    if (device) device.originals.set(storageKey, file);
+    else await putTempBlob(storageKey, file);
     const metadata = file.type.startsWith("image/")
       ? await readImageMetadata(objectUrl)
       : { width: null, height: null };
@@ -312,6 +316,7 @@ export async function addTempFilesToCanvas(
 
   const next = {
     ...baseState,
+    ...(device && { device }),
     canvas: { ...baseState.canvas, updatedAt: nowIso() },
     mediaItems: [...baseState.mediaItems, ...createdItems],
   };
@@ -323,7 +328,12 @@ export async function deleteTempMedia(
   state: TempCanvasState,
   mediaIds: string[],
 ): Promise<TempCanvasState> {
-  await Promise.all(
+  const device = state.device && { ...state.device, originals: new Map(state.device.originals) };
+  if (device) {
+    for (const item of state.mediaItems) {
+      if (mediaIds.includes(item.id)) device.originals.delete(item.storageKey);
+    }
+  } else await Promise.all(
     state.mediaItems
       .filter((item) => mediaIds.includes(item.id))
       .flatMap((item) => [
@@ -339,6 +349,7 @@ export async function deleteTempMedia(
   const next = {
     ...state,
     canvas: { ...state.canvas, updatedAt: nowIso() },
+    ...(device && { device }),
     mediaItems: state.mediaItems.filter((item) => !ids.has(item.id)),
     commentsByMediaId,
   };

@@ -78,7 +78,7 @@ async function activate(target: Locator, touch = false) {
 }
 
 async function startCanvas(page: Page, touch = false) {
-  await page.goto("/");
+  await page.goto("/?mode=previous");
   await expect(page.getByText("Untitled inspiration canvas", { exact: true })).toBeVisible();
   await activate(page.getByRole("button", { name: "Keep temporary", exact: true }), touch);
   await expect(page.getByRole("button", { name: "Upload", exact: true })).toBeVisible();
