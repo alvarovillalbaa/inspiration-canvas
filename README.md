@@ -70,10 +70,10 @@ corepack pnpm dev
 
 Open `http://127.0.0.1:3000`. Local commands bind to loopback by default.
 
-With local persistence enabled, the canvas, files, layout, metadata and comments
-use the local PostgreSQL API and configured storage. The UI identifies this as
-“Local PostgreSQL”; it does not represent a Supabase account. Without local
-opt-in or Supabase credentials, an empty workspace opens the browser library.
+The root opens the device library without requesting the previous canvas API.
+Open `http://127.0.0.1:3000/?mode=previous` to use an existing local PostgreSQL
+or signed-in workspace. With local persistence enabled, the UI identifies the
+PostgreSQL workspace as “Local PostgreSQL”.
 Existing temporary media keep their deadline until you save a copy. Without AI credentials, upload, comments, preview,
 drag, resize, crop, delete and zoom remain available. See
 [local setup and data boundaries](docs/local-development.md).

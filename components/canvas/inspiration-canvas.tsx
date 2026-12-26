@@ -608,12 +608,16 @@ export function InspirationCanvas() {
       });
       return () => { active = false; };
     }
-    const supabase = createBrowserSupabaseClient();
+    // A first visit to the device library must work without the legacy API.
+    const previous = new URLSearchParams(window.location.search).get("mode") === "previous";
+    const supabase = previous ? createBrowserSupabaseClient() : null;
 
     if (!supabase) {
       let active = true;
       queueMicrotask(() => {
-        if (active) void loadCanvas();
+        if (!active) return;
+        if (previous) void loadCanvas();
+        else void loadTemporaryCanvas(false);
       });
       return () => {
         active = false;
