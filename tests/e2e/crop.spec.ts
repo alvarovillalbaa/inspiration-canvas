@@ -60,7 +60,7 @@ async function uploadFixture(page: Page) {
       await route.abort("blockedbyclient");
     } else await route.continue();
   });
-  await page.goto("/");
+  await page.goto("/?mode=previous");
   await expect(page.getByText("Untitled inspiration canvas", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Keep temporary", exact: true }).click();
   await expect(page.getByRole("button", { name: "Upload", exact: true })).toBeVisible();

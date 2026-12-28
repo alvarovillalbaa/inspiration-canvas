@@ -1,0 +1,35 @@
+# Persistent canvases without accounts
+
+**Product decision · 21 December 2026.** A visitor should be able to create a canvas, close the browser and reopen that specific canvas later without registration. Keep a separate token per canvas in localStorage.
+
+## Implemented on this browser
+
+- [Device store](../../lib/canvas/device-store.ts) saves an IndexedDB snapshot per canvas. The locator and digest of a random 32-byte token identify the record. A read/write transaction checks the prior revision before saving metadata, comments and original blobs together. This protects against accidental mixups and stale tabs. Anyone with access to the browser profile or same-origin scripts can still access local data.
+- [Canvas UI](../../components/canvas/inspiration-canvas.tsx) opens an explicit `?canvas=<id>` before the last selection. Grant failure leaves the selected workspace closed. No token goes in the bookmark. The device menu creates and reopens named sessions. Empty anonymous workspaces default to this flow. Existing temporary media can be copied explicitly. The source copy keeps its previous deadline. Use `?mode=previous` for the earlier workflow.
+- No account is necessary for device sessions. Hosted authentication, storage rules, local PostgreSQL and legacy transfers remain separate. Server AI tools are disabled for device canvases. No cross-device synchronization, cloud backup, private-link recovery or grant rotation is provided yet. Browser storage eviction or clearing site data may lose the workspace.
+- Run `node --test tests/unit/device-store.browser.mjs` with Node 22.13+ and Playwright Chromium. Set `CANVAS_CHROMIUM` to an installed executable if needed. These isolated browser tests exercise the actual storage modules. Full application verification remains separate.
+
+## Proposed hosted extension
+
+The remaining sections describe the PostgreSQL implementation and its acceptance criteria. No hosted database changes are part of the browser path.
+
+## Why this needs a coordinated migration
+
+- [Current selection](../../lib/api/auth.ts) combines a Supabase user with a separate [loopback-only guard](../../lib/api/local-context.ts). The [local repository](../../lib/db/repository.ts) uses a shared default canvas. Keep that mode private to the local machine.
+- [Hosted row and object policies](../../supabase/migrations/20260626000000_create_inspiration_canvas_schema.sql) depend on the signed-in user and storage prefix. Keep those protections for existing objects. A canvas ID is only a locator.
+- [The previous workspace](../../components/canvas/inspiration-canvas.tsx) opens the default server canvas. Its older browser fallback uses [a four-hour session and IndexedDB](../../lib/canvas/temp-store.ts). A permanent canvas must never expire on this timer.
+
+## Proposed implementation order
+
+1. **Separate storage.** Create additive tables in a new private schema through a reviewed migration. Store a random canvas identifier, name, revision and timestamps. Associate each with a revocable grant containing a random grant ID, a digest of a server-generated 32-byte random secret, scope and revocation time. Use private object storage for originals and thumbnails. Block direct public table or bucket access. Leave current signed-in data and existing migrations intact.
+2. **Create and reopen.** Change [canvas creation](../../app/api/canvas/route.ts) to return one new canvas and its secret once over HTTPS with `Cache-Control: no-store`. Use `/c/<id>` as the locator. Send the secret in the Authorization header for [reads and edits](../../app/api/canvas/%5Bid%5D/route.ts). Resolve the grant server-side and bind every operation to that canvas. Reject missing, wrong, expired or revoked grants uniformly. Never expose a list of other visitors' canvases. Rate-limit creation, uploads and expensive operations.
+3. **Remember the right canvas.** Store `inspiration-canvas:grant:v1:<id>` and a separate last-opened ID after readback. The explicit URL wins over last-opened. Display a browser-local list of saved canvases. Keep secrets out of query strings, analytics, exception reports, AI inputs and exported metadata. A normal copied URL only works in a browser that already has the grant. If cross-device access is desired, make copying a private recovery link explicit, warn that its holder can edit, use a fragment, consume it before loading analytics and immediately strip it from history. Permit revocation and replacement.
+4. **Protect every related object.** Route upload, private media reads, comments, batch edits, import, taste briefs, curator tools, approvals, generation and run/event lookup through one grant-aware repository. Derive ownership from parent rows in each query. Check every ID in a batch before committing. Return a short-lived scoped media URL or stream authorized bytes. Avoid using the [local file handler](../../app/api/uploads/%5B...key%5D/route.ts) for hosted assets. Keep AI credentials server-only and require the existing explicit tool approvals.
+5. **Replace sign-in UI and session refresh together.** Update [persistence modes](../../lib/canvas/persistence-mode.ts), the canvas component, `proxy.ts`, `app/auth/confirm` and the Supabase helpers after all routes support scoped access. Offer explicit creation and reopening, distinguish local drafts from confirmed saves, and permit retry. If storage is unavailable or the token is lost, show recovery instructions. Never create an empty replacement over the selected canvas.
+6. **Preserve old work.** Reuse [per-item, per-comment receipts](../../lib/canvas/transfer.ts) when explicitly saving a temporary canvas. Confirm layout, crop, metadata, originals and comments before recording the destination. Keep the original recovery copy until its existing expiry. Provide export or authenticated one-time conversion of previously owned data before retiring existing access. Retain the old store through a rollback window. No bulk reassignment or destructive migration.
+
+## Acceptance checks
+
+- Use two clean browser profiles, two canvases and authored files. Reopen each by ID on desktop and narrow view after reload and after more than four hours. Compare edits, comments, metadata, crop and media to the original. Verify the default page resumes the last selection.
+- Prove that a different browser with only a locator cannot fetch or mutate content, media, comments, approvals or workflow results. Repeat after grant rotation. Simulate an interrupted import, stale response, concurrent revision, storage denial and quota exhaustion. Confirm no loss, cross-canvas writes or duplicate imports.
+- Exercise database and private media integration with disposable fixtures. Check request logs and client error output for token leakage. Verify no account request or email is required. Run `corepack pnpm typecheck`, `corepack pnpm lint`, `corepack pnpm test` and new focused Playwright cases with hosted providers disabled. Record browser and database evidence separately from provider checks. Preserve the earlier crop and metadata results.

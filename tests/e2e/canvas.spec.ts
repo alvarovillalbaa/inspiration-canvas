@@ -33,8 +33,25 @@ async function zoomValue(page: import("@playwright/test").Page) {
   return Number(text?.replace("%", "") || 0);
 }
 
-test("loads the canvas and exposes offline AI behavior", async ({ page }) => {
+test("a fresh device canvas opens and reloads without a server workspace", async ({ page }) => {
+  const calls: string[] = [];
+  await page.route("**/api/**", route => {
+    calls.push(new URL(route.request().url()).pathname);
+    return route.abort();
+  });
   await page.goto("/");
+  await expect(page).toHaveURL(/\?canvas=[0-9a-f-]{36}$/);
+  const bookmark = page.url();
+  await uploadMockImage(page, "device.png");
+  await page.reload();
+  await expect(page.getByTestId("media-item")).toHaveCount(1);
+  await expect(page).toHaveURL(bookmark);
+  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("loads the previous canvas and exposes offline AI behavior", async ({ page }) => {
+  await page.goto("/?mode=previous");
   await expect(page.getByText("Untitled inspiration canvas")).toBeVisible();
   await dismissTemporaryDialog(page);
   await expect(page.getByRole("button", { name: "Upload", exact: true })).toBeVisible();
@@ -50,7 +67,7 @@ test("loads the canvas and exposes offline AI behavior", async ({ page }) => {
 test("uploads media, edits it, comments, previews, and degrades AI clearly", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/?mode=previous");
   const item = await uploadMockImage(page, `mock-${Date.now()}.png`);
 
   const beforeDrag = await item.boundingBox();
@@ -125,8 +142,17 @@ test("uploads media, edits it, comments, previews, and degrades AI clearly", asy
   await titleInput.press("Delete");
   await expect(titleInput).toHaveValue("Contrast study");
   await expect(page.getByText("Delete selected media?")).toBeHidden();
-  await infoPanel.getByLabel("Category", { exact: true }).fill("Interface references");
-  await infoPanel.getByLabel("Tags", { exact: true }).fill("contrast, compact");
+  const category = infoPanel.getByLabel("Category", { exact: true });
+  await category.fill("Interface references");
+  await page.getByRole("option", { name: "Create “Interface references”", exact: true }).click();
+  await expect(category).toHaveValue("Interface references");
+  const tags = infoPanel.getByLabel("Tags", { exact: true });
+  for (const tag of ["contrast", "compact"]) {
+    await tags.fill(tag);
+    await page.getByRole("option", { name: `Create “${tag}”`, exact: true }).click();
+    await tags.press("Escape");
+    await expect(infoPanel.getByRole("button", { name: `Remove ${tag} from tags`, exact: true })).toBeVisible();
+  }
   await infoPanel.getByRole("button", { name: "Save info" }).click();
   await expect(item).toHaveAccessibleName("Contrast study");
   await expect(item).toHaveAccessibleDescription(/Analysis |Analyzing media/);
@@ -153,7 +179,7 @@ test("uploads media, edits it, comments, previews, and degrades AI clearly", asy
 });
 
 test("multi-select enables taste and child media actions", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?mode=previous");
   await uploadMockImage(page, `multi-a-${Date.now()}.png`);
   await uploadMockImage(page, `multi-b-${Date.now()}.png`);
 

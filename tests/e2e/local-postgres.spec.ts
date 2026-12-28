@@ -148,9 +148,10 @@ test("local PostgreSQL preserves uploaded metadata and crop across reload and de
     const request = route.request(), url = new URL(request.url()), method = request.method();
     const staticRead = url.pathname.startsWith("/_next/static/") || url.pathname === "/favicon.ico";
     // Next 16.2.9's observed App Router refresh reads only this root resource.
-    const rootFlightRead = method === "GET" && url.pathname === "/" && [...url.searchParams].length === 1
-      && url.searchParams.has("_rsc") && /^[A-Za-z0-9_-]{0,64}$/.test(url.searchParams.get("_rsc") || "");
-    if (url.origin !== ORIGIN || url.username || url.password || url.hash || (url.search && ((!staticRead && !rootFlightRead) || url.search.length > 256))) {
+    const workspaceRead = method === "GET" && url.pathname === "/"
+      && /^\?mode=previous(?:&_rsc=[A-Za-z0-9_-]{0,64})?$/.test(url.search);
+    const rootFlightRead = method === "GET" && url.pathname === "/" && /^\?_rsc=[A-Za-z0-9_-]{0,64}$/.test(url.search);
+    if (url.origin !== ORIGIN || url.username || url.password || url.hash || (url.search && ((!staticRead && !workspaceRead && !rootFlightRead) || url.search.length > 256))) {
       record(unexpected, "Unexpected request origin or query"); recordRequest(method, url); await route.abort("blockedbyclient"); return;
     }
     const read = ["GET", "HEAD"].includes(method);
@@ -188,7 +189,7 @@ test("local PostgreSQL preserves uploaded metadata and crop across reload and de
     mkdirSync(path.dirname(pngPath), { recursive: true });
     writeFileSync(pngPath, authoredPng(), { flag: "wx" }); pngIdentity = lstatSync(pngPath);
     stage = "navigate-local-canvas";
-    await page.goto("/", { waitUntil: "load" }); await expectLocalMode(page);
+    await page.goto("/?mode=previous", { waitUntil: "load" }); await expectLocalMode(page);
     stage = "open-file-chooser";
     const uploadButton = page.getByRole("button", { name: "Upload", exact: true });
     uploadControl = { visible: await uploadButton.isVisible(), enabled: await uploadButton.isEnabled(),

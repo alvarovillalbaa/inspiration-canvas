@@ -138,6 +138,9 @@ import {
   wasTempCanvasTransferred,
   type TempCanvasState,
 } from "@/lib/canvas/temp-store";
+import {
+  commitDeviceCanvas, createDeviceCanvas, deviceCanvases, openDeviceCanvas, selectedDeviceCanvas,
+} from "@/lib/canvas/device-store";
 import { transferTemporaryCanvas } from "@/lib/canvas/transfer";
 import {
   canvasAuthStateForPersistence,
@@ -333,6 +336,13 @@ export function InspirationCanvas() {
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [tempState, setTempState] = useState<TempCanvasState | null>(null);
+  const [deviceMenu, setDeviceMenu] = useState(false);
+  const [deviceName, setDeviceName] = useState("");
+  const [deviceEntries, setDeviceEntries] = useState<ReturnType<typeof deviceCanvases>>([]);
+  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const [deviceBlocked, setDeviceBlocked] = useState(false);
+  const deviceMode = Boolean(tempState?.device);
   const [savingTemporaryCanvas, setSavingTemporaryCanvas] = useState(false);
   const [tasteText, setTasteText] = useState("");
   const [tasteOpen, setTasteOpen] = useState(false);
@@ -371,7 +381,7 @@ export function InspirationCanvas() {
   );
   const isAuthenticated = authState === "authenticated";
   const usesServerPersistence = usesCanvasServerPersistence(authState);
-  const canAuthenticate = useMemo(() => Boolean(createBrowserSupabaseClient()), []);
+  const [canAuthenticate, setCanAuthenticate] = useState(false);
   const infoItem = useMemo(
     () => (infoItemId ? items.find((item) => item.id === infoItemId) : null) || null,
     [infoItemId, items],
@@ -448,11 +458,69 @@ export function InspirationCanvas() {
     setCommentsByMediaId(next.commentsByMediaId);
   }, []);
 
+  async function persistBrowserState(next: TempCanvasState) {
+    if (!next.device) { applyTemporaryState(next); return; }
+    setDeviceBusy(true);
+    try {
+      applyTemporaryState(await commitDeviceCanvas(next));
+      setError(null);
+    } finally { setDeviceBusy(false); }
+  }
+
+  function reportBrowserError(err: unknown) {
+    setError(err instanceof Error ? err.message : "Could not save your edit. Reload before retrying.");
+  }
+
+  function showDevices() {
+    setDeviceError(null);
+    try { setDeviceEntries(deviceCanvases()); }
+    catch { setDeviceError("Allow site storage to open your canvases."); }
+    setDeviceMenu(true);
+  }
+
+  async function newDeviceCanvas(copyTemporary = false) {
+    if (deviceBusy) return;
+    setDeviceBusy(true);
+    setDeviceError(null);
+    try {
+      const id = await createDeviceCanvas(deviceName || "Untitled inspiration canvas",
+        copyTemporary && tempState && !tempState.device ? tempState : undefined);
+      window.location.assign(`?canvas=${id}`);
+    } catch (err) {
+      setDeviceError(err instanceof Error ? err.message : "Could not save. Check site storage and retry.");
+      setDeviceBusy(false);
+    }
+  }
+
   const loadTemporaryCanvas = useCallback(async (showDialog = true) => {
     const epoch = ++canvasLoadEpoch.current;
     setError(null);
-    const state = await loadTempCanvasState();
-    if (epoch !== canvasLoadEpoch.current) return;
+    setLoading(true);
+    setItems([]);
+    setCommentsByMediaId({});
+    setSelectedIds(new Set());
+    setCanvas(null);
+    setTempState(null);
+    setAuthState("checking");
+    let state: TempCanvasState;
+    try {
+      // Existing temporary work retains its deadline until explicitly copied.
+      const previous = new URLSearchParams(window.location.search).get("mode") === "previous";
+      state = await loadTempCanvasState();
+      if (epoch !== canvasLoadEpoch.current) return;
+      if (!previous && !state.mediaItems.length) {
+        const id = selectedDeviceCanvas(window.location.search) ?? await createDeviceCanvas("Untitled inspiration canvas");
+        if (epoch === canvasLoadEpoch.current) window.location.replace(`?canvas=${id}`);
+        return;
+      }
+    } catch (err) {
+      if (epoch === canvasLoadEpoch.current) {
+        setDeviceBlocked(true);
+        setError(err instanceof Error ? err.message : "Enable site storage to save a canvas on this device.");
+        setLoading(false);
+      }
+      return;
+    }
     applyTemporaryState(state);
     setAuthState("anonymous");
     setLoading(false);
@@ -509,12 +577,47 @@ export function InspirationCanvas() {
   }, [items]);
 
   useEffect(() => {
-    const supabase = createBrowserSupabaseClient();
+    // Open a selected device snapshot before any server canvas or auth listener.
+    // Switching canvases navigates the document, isolating all pending callbacks.
+    let id: string | null;
+    try { id = selectedDeviceCanvas(window.location.search); }
+    catch {
+      queueMicrotask(() => {
+        setDeviceBlocked(true);
+        setError("Cannot open this canvas. Use its original link and enable browser storage.");
+        setLoading(false);
+      });
+      return;
+    }
+    if (id !== null) {
+      let active = true;
+      const selectedId = id;
+      queueMicrotask(async () => {
+        if (!active) return;
+        try {
+          const state = await openDeviceCanvas(selectedId);
+          if (!active) return;
+          window.history.replaceState(null, "", `?canvas=${selectedId}`);
+          applyTemporaryState(state);
+          setAuthState("anonymous");
+        } catch (err) {
+          if (!active) return;
+          setDeviceBlocked(true);
+          setError(err instanceof Error ? err.message : "Cannot open the selected canvas.");
+        } finally { if (active) setLoading(false); }
+      });
+      return () => { active = false; };
+    }
+    // A first visit to the device library must work without the legacy API.
+    const previous = new URLSearchParams(window.location.search).get("mode") === "previous";
+    const supabase = previous ? createBrowserSupabaseClient() : null;
 
     if (!supabase) {
       let active = true;
       queueMicrotask(() => {
-        if (active) void loadCanvas();
+        if (!active) return;
+        if (previous) void loadCanvas();
+        else void loadTemporaryCanvas(false);
       });
       return () => {
         active = false;
@@ -527,6 +630,7 @@ export function InspirationCanvas() {
     const initialAuthEpoch = authEpoch.current;
     void supabase.auth.getUser().then(async ({ data }) => {
       if (!active || initialAuthEpoch !== authEpoch.current) return;
+      setCanAuthenticate(true);
       if (data.user) {
         setAuthState("authenticated");
         await loadCanvas();
@@ -562,7 +666,7 @@ export function InspirationCanvas() {
       ++childGenerationAttempt.current;
       subscription.subscription.unsubscribe();
     };
-  }, [loadCanvas, loadTemporaryCanvas]);
+  }, [applyTemporaryState, loadCanvas, loadTemporaryCanvas]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -605,7 +709,7 @@ export function InspirationCanvas() {
   async function patchMedia(id: string, patch: Partial<MediaItem>, signal?: AbortSignal) {
     if (!usesServerPersistence) {
       if (!tempState) return;
-      applyTemporaryState(
+      await persistBrowserState(
         updateTempMediaItems(tempState, (current) =>
           current.map((item) =>
             item.id === id
@@ -639,7 +743,7 @@ export function InspirationCanvas() {
     if (!usesServerPersistence) {
       if (!tempState) return;
       const byId = new Map(updates.map((update) => [update.id, update.patch]));
-      applyTemporaryState(
+      await persistBrowserState(
         updateTempMediaItems(tempState, (current) =>
           current.map((item) => {
             const patch = byId.get(item.id);
@@ -682,10 +786,11 @@ export function InspirationCanvas() {
     setError(null);
     try {
       if (!usesServerPersistence) {
-        const current = tempState || (await loadTempCanvasState());
+        if (!tempState || deviceBlocked || loading) throw new Error("Open a canvas before uploading.");
+        const current = tempState;
         const next = await addTempFilesToCanvas(current, Array.from(files), point);
-        applyTemporaryState(next);
-        if (!getTemporaryStorageAcknowledgedAt()) {
+        await persistBrowserState(next);
+        if (!next.device && !getTemporaryStorageAcknowledgedAt()) {
           setAuthDialogOpen(true);
         }
         return;
@@ -726,7 +831,10 @@ export function InspirationCanvas() {
     if (!usesServerPersistence) {
       if (tempState) {
         const next = await deleteTempMedia(tempState, ids);
-        applyTemporaryState(next);
+        await persistBrowserState(next);
+        if (next.device) for (const item of tempState.mediaItems) {
+          if (ids.includes(item.id)) URL.revokeObjectURL(item.url);
+        }
       }
       setSelectedIds(new Set());
       setConfirmDelete(false);
@@ -777,8 +885,7 @@ export function InspirationCanvas() {
       if (!usesServerPersistence) {
         if (!tempState) return;
         const result = addTempComment(tempState, mediaId, body);
-        setTempState(result.state);
-        setCommentsByMediaId(result.state.commentsByMediaId);
+        await persistBrowserState(result.state);
         setCommentDrafts((current) => current[mediaId] === draft ? { ...current, [mediaId]: "" } : current);
         return;
       }
@@ -1002,7 +1109,7 @@ export function InspirationCanvas() {
         }),
       );
       if (!usesServerPersistence && tempState) {
-        applyTemporaryState(
+        await persistBrowserState(
           updateTempMediaItems(tempState, (current) =>
             current.map((item) => {
               const update = updates.get(item.id);
@@ -1033,7 +1140,7 @@ export function InspirationCanvas() {
       const { error: signInError } = await supabase.auth.signInWithOtp({
         email: authEmail.trim(),
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/confirm?next=/`,
+          emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent('/?mode=previous')}`,
         },
       });
       if (signInError) throw signInError;
@@ -1422,11 +1529,11 @@ export function InspirationCanvas() {
 
   function bringForward(item: MediaItem) {
     const maxZ = Math.max(0, ...items.map((candidate) => candidate.zIndex));
-    void patchMedia(item.id, { zIndex: maxZ + 1 });
+    void patchMedia(item.id, { zIndex: maxZ + 1 }).catch(reportBrowserError);
   }
 
   function sendBackward(item: MediaItem) {
-    void patchMedia(item.id, { zIndex: Math.max(0, item.zIndex - 1) });
+    void patchMedia(item.id, { zIndex: Math.max(0, item.zIndex - 1) }).catch(reportBrowserError);
   }
 
   function openCrop(item: MediaItem) {
@@ -1503,7 +1610,7 @@ export function InspirationCanvas() {
               patch: { x: current.x + activeDelta.x, y: current.y + activeDelta.y },
             };
           });
-          setItems((current) =>
+          if (!deviceMode) setItems((current) =>
             current.map((candidate) =>
               ids.includes(candidate.id)
                 ? {
@@ -1514,7 +1621,7 @@ export function InspirationCanvas() {
                 : candidate,
             ),
           );
-          void patchMediaBatch(updates);
+          void patchMediaBatch(updates).catch(reportBrowserError);
         }}
         onResizeStop={(_, __, ref, ___, position) => {
           void patchMedia(item.id, {
@@ -1522,7 +1629,7 @@ export function InspirationCanvas() {
             y: position.y,
             width: ref.offsetWidth,
             height: ref.offsetHeight,
-          });
+          }).catch(reportBrowserError);
         }}
         className="group"
         style={{ zIndex: item.zIndex + 10 }}
@@ -1746,12 +1853,15 @@ export function InspirationCanvas() {
           <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between p-4">
             <div className="pointer-events-auto flex items-center gap-3 rounded-md border border-border bg-background/85 px-3 py-2 shadow-sm backdrop-blur-sm">
             <div>
-              <div className="text-sm font-medium">{canvas?.name || "Inspiration Canvas"}</div>
+              <div className="max-w-[35vw] truncate text-sm font-medium">{canvas?.name || "Inspiration Canvas"}</div>
               <div className="text-xs text-muted-foreground">
                 {items.length} media / {selectedIds.size} selected
               </div>
             </div>
-            {authState === "local" ? (
+            <Button size="sm" variant="secondary" disabled={loading || deviceBusy || uploading} onClick={showDevices}>
+              {deviceBusy ? "Saving…" : "On this device"}
+            </Button>
+            {deviceMode || deviceBlocked || loading ? null : authState === "local" ? (
               <Badge variant="secondary">Local PostgreSQL</Badge>
             ) : isAuthenticated ? (
               <Button size="sm" variant="ghost" className="h-8 rounded-md" onClick={() => void signOut()}>
@@ -1787,6 +1897,14 @@ export function InspirationCanvas() {
               <Skeleton className="h-10 w-2/3" />
               <Skeleton className="h-40 w-full" />
               <Skeleton className="h-12 w-3/4" />
+            </div>
+          </div>
+        ) : deviceBlocked ? (
+          <div className="absolute inset-0 z-10 grid place-items-center bg-background">
+            <div className="max-w-sm space-y-3 px-5 text-center">
+              <p>Open this link in the browser that saved the canvas. A link alone cannot recover its files.</p>
+              <Button onClick={showDevices}>Other canvases</Button>
+              <a className="block text-sm underline" href="?mode=previous">Previous workspace</a>
             </div>
           </div>
         ) : items.length === 0 ? (
@@ -1826,7 +1944,7 @@ export function InspirationCanvas() {
 
         <div className="absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+18px)] z-30 flex justify-center px-4">
           <div className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-md border border-border bg-background/90 p-1 shadow-lg backdrop-blur-sm">
-            <ToolButton label="Upload" onClick={() => fileInputRef.current?.click()}>
+            <ToolButton label="Upload" disabled={deviceBlocked || deviceBusy || loading} onClick={() => fileInputRef.current?.click()}>
               {uploading ? <Activity className="size-4" /> : <Upload className="size-4" />}
             </ToolButton>
             <Separator orientation="vertical" className="h-6" />
@@ -1845,21 +1963,21 @@ export function InspirationCanvas() {
             <Separator orientation="vertical" className="h-6" />
             <ToolButton
               label="Generate taste text"
-              disabled={selectedItems.length === 0}
+              disabled={deviceMode || selectedItems.length === 0}
               onClick={generateTasteBrief}
             >
               <FileText className="size-4" />
             </ToolButton>
             <ToolButton
               label={generatingChild ? childGenerationRecovery ? "Checking saved result" : "Generating child media" : "Generate child media"}
-              disabled={selectedItems.length < 2 || generatingChild || childGenerationRecovery !== null}
+              disabled={deviceMode || selectedItems.length < 2 || generatingChild || childGenerationRecovery !== null}
               onClick={generateChildMedia}
             >
               {generatingChild ? <Activity className="size-4" /> : <WandSparkles className="size-4" />}
             </ToolButton>
             <ToolButton
               label="Auto-classify"
-              disabled={selectedItems.length === 0 || classifying}
+              disabled={deviceMode || selectedItems.length === 0 || classifying}
               onClick={runAutoClassify}
             >
               {classifying ? <Activity className="size-4" /> : <Sparkles className="size-4" />}
@@ -1891,7 +2009,7 @@ export function InspirationCanvas() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <ToolButton label="Curator" onClick={() => setSidePanel("curator")}>
+            <ToolButton label="Curator" disabled={deviceBlocked || deviceMode || loading} onClick={() => setSidePanel("curator")}>
               <Bot className="size-4" />
             </ToolButton>
             <ToolButton
@@ -1903,6 +2021,45 @@ export function InspirationCanvas() {
             </ToolButton>
           </div>
         </div>
+
+        <Dialog open={deviceMenu} onOpenChange={setDeviceMenu}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Canvases on this device</DialogTitle>
+              <DialogDescription>
+                Files and edits stay in this browser without an account or a four-hour timer.
+                Bookmark a canvas to reopen it here. Clearing site data removes access.
+                Server AI tools are unavailable in this mode.
+              </DialogDescription>
+            </DialogHeader>
+            <form className="flex gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              void newDeviceCanvas();
+            }}>
+              <Input aria-label="Canvas name" maxLength={100} placeholder="New canvas name"
+                value={deviceName} onChange={(event) => setDeviceName(event.target.value)} />
+              <Button type="submit" disabled={deviceBusy}>Create canvas</Button>
+            </form>
+            {!deviceMode && !usesServerPersistence && tempState?.mediaItems.length ? (
+              <Button variant="outline" disabled={deviceBusy} onClick={() => void newDeviceCanvas(true)}>
+                Save a copy of this temporary canvas
+              </Button>
+            ) : null}
+            {deviceError ? <p role="alert" className="text-sm text-destructive">{deviceError}</p> : null}
+            <div className="max-h-56 space-y-1 overflow-y-auto">
+              {deviceEntries.map(entry => (
+                <button key={entry.id} type="button" className="block w-full truncate rounded-md border p-3 text-left text-sm"
+                  disabled={deviceBusy || entry.id === canvas?.id}
+                  onClick={() => window.location.assign(`?canvas=${entry.id}`)}>
+                  {entry.name} · {entry.id.slice(0, 8)}{entry.id === canvas?.id ? " · Open" : ""}
+                </button>
+              ))}
+            </div>
+            {deviceMode || deviceBlocked ? (
+              <a href="?mode=previous" className="text-sm underline">Open previous workspace</a>
+            ) : null}
+          </DialogContent>
+        </Dialog>
 
         <Dialog open={authDialogOpen} onOpenChange={setAuthDialogOpen}>
           <DialogContent>
@@ -1923,7 +2080,7 @@ export function InspirationCanvas() {
                       tempState
                         ? new Date(tempState.expiresAt).toLocaleString()
                         : "four hours from now"
-                    }. Sign in or register to keep them permanently.`}
+                    }. Choose “On this device” to save a copy without an account.`}
               </DialogDescription>
             </DialogHeader>
             {authState === "local" ? (
@@ -1954,6 +2111,9 @@ export function InspirationCanvas() {
                   void sendSignInLink();
                 }}
               >
+                <Button type="button" variant="outline" onClick={() => { setAuthDialogOpen(false); showDevices(); }}>
+                  On this device
+                </Button>
                 <Input
                   type="email"
                   value={authEmail}
@@ -2115,7 +2275,7 @@ export function InspirationCanvas() {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void deleteSelected()}>
+              <AlertDialogAction onClick={() => void deleteSelected().catch(reportBrowserError)}>
                 Delete
               </AlertDialogAction>
             </AlertDialogFooter>

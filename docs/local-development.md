@@ -17,7 +17,8 @@ corepack pnpm db:push
 corepack pnpm dev
 ```
 
-Open `http://127.0.0.1:3000`. Development and local start bind to loopback. The
+Open `http://127.0.0.1:3000/?mode=previous` for the PostgreSQL workspace.
+The root opens the browser library. Development and local start bind to loopback. The
 local API also checks loopback Host and same-origin browser requests. This is
 single-user storage on a trusted device, not a multi-user authentication system;
 use Supabase Auth/Postgres/Storage for hosted ownership. Vercel cannot enable the
