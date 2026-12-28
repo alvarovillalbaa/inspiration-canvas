@@ -56,7 +56,7 @@ export function CropEditor({ src, alt, value, onChange, disabled = false }: Crop
   const instructions = useId();
   useEffect(() => { latest.current = normalizeCropJson(value) ?? { x: 0, y: 0, width: 1, height: 1 }; }, [value]);
 
-  const stopGesture = useCallback((updateState = true) => {
+  const releaseGesture = useCallback(() => {
     const active = gesture.current;
     gesture.current = null;
     if (active) {
@@ -64,17 +64,33 @@ export function CropEditor({ src, alt, value, onChange, disabled = false }: Crop
         if (active.element.hasPointerCapture(active.pointer)) active.element.releasePointerCapture(active.pointer);
       } catch { /* The pointer or element may already have gone away. */ }
     }
-    if (updateState) setDragging(null);
   }, []);
 
+  const stopGesture = useCallback(() => {
+    releaseGesture();
+    setDragging(null);
+  }, [releaseGesture]);
+
   useEffect(() => {
-    stopGesture();
-    const element = image.current;
-    if (element?.complete && element.naturalWidth > 0 && element.naturalHeight > 0) setImageRatio(element.naturalWidth / element.naturalHeight);
-    setStatus(!src ? "error" : element?.complete ? element.naturalWidth > 0 && element.naturalHeight > 0 ? "ready" : "error" : "loading");
-    return () => stopGesture(false);
-  }, [src, attempt, stopGesture]);
-  useEffect(() => { if (disabled) stopGesture(); }, [disabled, stopGesture]);
+    // Measure the newly committed image, including an already cached source.
+    const frame = requestAnimationFrame(() => {
+      stopGesture();
+      const element = image.current;
+      const loaded = !!element?.complete && element.naturalWidth > 0 && element.naturalHeight > 0;
+      if (loaded) setImageRatio(element.naturalWidth / element.naturalHeight);
+      setStatus(!src ? "error" : loaded ? "ready" : element?.complete ? "error" : "loading");
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      releaseGesture();
+    };
+  }, [src, attempt, releaseGesture, stopGesture]);
+  useEffect(() => {
+    if (!disabled) return;
+    releaseGesture();
+    const frame = requestAnimationFrame(() => setDragging(null));
+    return () => cancelAnimationFrame(frame);
+  }, [disabled, releaseGesture]);
   useEffect(() => {
     function interrupted() { stopGesture(); }
     function hidden() { if (document.hidden) stopGesture(); }

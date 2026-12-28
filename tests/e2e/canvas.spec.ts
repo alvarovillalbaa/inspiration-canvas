@@ -142,8 +142,17 @@ test("uploads media, edits it, comments, previews, and degrades AI clearly", asy
   await titleInput.press("Delete");
   await expect(titleInput).toHaveValue("Contrast study");
   await expect(page.getByText("Delete selected media?")).toBeHidden();
-  await infoPanel.getByLabel("Category", { exact: true }).fill("Interface references");
-  await infoPanel.getByLabel("Tags", { exact: true }).fill("contrast, compact");
+  const category = infoPanel.getByLabel("Category", { exact: true });
+  await category.fill("Interface references");
+  await page.getByRole("option", { name: "Create “Interface references”", exact: true }).click();
+  await expect(category).toHaveValue("Interface references");
+  const tags = infoPanel.getByLabel("Tags", { exact: true });
+  for (const tag of ["contrast", "compact"]) {
+    await tags.fill(tag);
+    await page.getByRole("option", { name: `Create “${tag}”`, exact: true }).click();
+    await tags.press("Escape");
+    await expect(infoPanel.getByRole("button", { name: `Remove ${tag} from tags`, exact: true })).toBeVisible();
+  }
   await infoPanel.getByRole("button", { name: "Save info" }).click();
   await expect(item).toHaveAccessibleName("Contrast study");
   await expect(item).toHaveAccessibleDescription(/Analysis |Analyzing media/);
