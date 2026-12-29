@@ -171,3 +171,5 @@ signed-in browser or request-lifetime acceptance.
 - Vector similarity search for visual embeddings
 - Generated video workflows
 - Full Eve streaming UI once hosted Eve sessions are configured
+
+[References](REFERENCES.md) · [Sources](SOURCES.md) · [Evidence limits](GAPS.md)
