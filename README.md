@@ -4,6 +4,28 @@
 > **Project family:** [Web & Creative Apps](https://github.com/alvarovillalbaa#web-and-creative-apps) · **Area:** Design
 <!-- project-family:end -->
 
+**Turn three references into one direction.** Compare the original board with a set of notes and a short art direction brief.
+
+[Interactive example](docs/launch/index.html) · [Watch 30 seconds](docs/launch/demo.mp4) · [Five workflows](docs/launch/use-cases.md) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
+
+[![Inspiration Canvas offline example showing campaign palette](docs/launch/preview.png)](docs/launch/demo.mp4)
+
+### Try the example
+
+Download [index.html](docs/launch/index.html) with **Download raw file** and open it locally. Select **Campaign palette**, then set **Board view** to **Annotations**. Use a separate note to give each color a purpose. Save the example as JSON to inspect the inputs and result. The film shows this standalone example. No login, installation or API key is required.
+
+Illustrated with original shapes and written notes. This exercise runs without media uploads, workspace storage or AI generation.
+
+### Get started
+
+Install from a checkout with Corepack and the repository’s pinned pnpm version. Start with `corepack pnpm dev` for the device library. See the local setup below for optional databases and providers.
+
+```sh
+corepack pnpm install --frozen-lockfile
+```
+
+## Project reference
+
 `inspiration-canvas` is a local-first, Vercel-native inspiration canvas for visual references. Upload images and videos, arrange them on an infinite canvas, annotate them, ask AI for a cohesive taste/design direction, and generate child media from selected parents.
 
 The first screen is the product canvas. There is no landing page.
