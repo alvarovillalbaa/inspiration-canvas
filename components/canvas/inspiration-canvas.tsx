@@ -343,6 +343,8 @@ export function InspirationCanvas() {
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [deviceBlocked, setDeviceBlocked] = useState(false);
   const deviceMode = Boolean(tempState?.device);
+  const [recoveringTemporary, setRecoveringTemporary] = useState(false);
+  const browserOnly = deviceMode || recoveringTemporary;
   const [savingTemporaryCanvas, setSavingTemporaryCanvas] = useState(false);
   const [tasteText, setTasteText] = useState("");
   const [tasteOpen, setTasteOpen] = useState(false);
@@ -513,6 +515,7 @@ export function InspirationCanvas() {
         if (epoch === canvasLoadEpoch.current) window.location.replace(`?canvas=${id}`);
         return;
       }
+      setRecoveringTemporary(!previous);
     } catch (err) {
       if (epoch === canvasLoadEpoch.current) {
         setDeviceBlocked(true);
@@ -790,7 +793,7 @@ export function InspirationCanvas() {
         const current = tempState;
         const next = await addTempFilesToCanvas(current, Array.from(files), point);
         await persistBrowserState(next);
-        if (!next.device && !getTemporaryStorageAcknowledgedAt()) {
+        if (!browserOnly && !next.device && !getTemporaryStorageAcknowledgedAt()) {
           setAuthDialogOpen(true);
         }
         return;
@@ -1857,11 +1860,14 @@ export function InspirationCanvas() {
               <div className="text-xs text-muted-foreground">
                 {items.length} media / {selectedIds.size} selected
               </div>
+              {recoveringTemporary && tempState ? (
+                <p className="text-xs">Save a copy before {new Date(tempState.expiresAt).toLocaleTimeString()}</p>
+              ) : null}
             </div>
             <Button size="sm" variant="secondary" disabled={loading || deviceBusy || uploading} onClick={showDevices}>
               {deviceBusy ? "Saving…" : "On this device"}
             </Button>
-            {deviceMode || deviceBlocked || loading ? null : authState === "local" ? (
+            {browserOnly || deviceBlocked || loading ? null : authState === "local" ? (
               <Badge variant="secondary">Local PostgreSQL</Badge>
             ) : isAuthenticated ? (
               <Button size="sm" variant="ghost" className="h-8 rounded-md" onClick={() => void signOut()}>
@@ -1963,21 +1969,21 @@ export function InspirationCanvas() {
             <Separator orientation="vertical" className="h-6" />
             <ToolButton
               label="Generate taste text"
-              disabled={deviceMode || selectedItems.length === 0}
+              disabled={browserOnly || selectedItems.length === 0}
               onClick={generateTasteBrief}
             >
               <FileText className="size-4" />
             </ToolButton>
             <ToolButton
               label={generatingChild ? childGenerationRecovery ? "Checking saved result" : "Generating child media" : "Generate child media"}
-              disabled={deviceMode || selectedItems.length < 2 || generatingChild || childGenerationRecovery !== null}
+              disabled={browserOnly || selectedItems.length < 2 || generatingChild || childGenerationRecovery !== null}
               onClick={generateChildMedia}
             >
               {generatingChild ? <Activity className="size-4" /> : <WandSparkles className="size-4" />}
             </ToolButton>
             <ToolButton
               label="Auto-classify"
-              disabled={deviceMode || selectedItems.length === 0 || classifying}
+              disabled={browserOnly || selectedItems.length === 0 || classifying}
               onClick={runAutoClassify}
             >
               {classifying ? <Activity className="size-4" /> : <Sparkles className="size-4" />}
@@ -2009,7 +2015,7 @@ export function InspirationCanvas() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <ToolButton label="Curator" disabled={deviceBlocked || deviceMode || loading} onClick={() => setSidePanel("curator")}>
+            <ToolButton label="Curator" disabled={deviceBlocked || browserOnly || loading} onClick={() => setSidePanel("curator")}>
               <Bot className="size-4" />
             </ToolButton>
             <ToolButton
@@ -2055,7 +2061,7 @@ export function InspirationCanvas() {
                 </button>
               ))}
             </div>
-            {deviceMode || deviceBlocked ? (
+            {browserOnly || deviceBlocked ? (
               <a href="?mode=previous" className="text-sm underline">Open previous workspace</a>
             ) : null}
           </DialogContent>

@@ -43,6 +43,10 @@ this browser implementation from future shared PostgreSQL storage. Server AI
 tools stay off in device mode. Use `?mode=previous` for the previous temporary,
 loopback PostgreSQL or signed-in workspace. Existing data remain in their
 original stores. The browser library does not automatically transfer them.
+Opening the root or a canvas bookmark skips Supabase session refresh even
+when signed-in recovery is configured. If the root finds an older temporary
+canvas, choose **On this device** and **Save a copy of this temporary canvas**
+before the displayed deadline. The original keeps its previous expiry.
 
 ## Stack
 
