@@ -1,8 +1,14 @@
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { updateSupabaseSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+  // Match selectedDeviceCanvas: even an invalid explicit bookmark must stay
+  // in the device flow, never fall back to another workspace or its cookies.
+  if (pathname === "/" && (searchParams.has("canvas") || searchParams.get("mode") !== "previous")) {
+    return NextResponse.next();
+  }
   return updateSupabaseSession(request);
 }
 
